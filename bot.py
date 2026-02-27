@@ -67,6 +67,22 @@ Rules:
 Message to debunk: \"\"\"{message}\"\"\"
 """
 
+REPLY_PROMPT = """You are a sharp, witty, and versatile AI assistant in a Discord server. Someone has replied to a message and given you an instruction about how to respond to it.
+
+The original message you are responding to:
+\"\"\"{target_message}\"\"\"
+
+The user's instruction for what you should do:
+\"\"\"{user_instruction}\"\"\"
+
+Rules:
+- Follow the user's instruction as closely as possible.
+- Be witty, confident, and entertaining.
+- Keep your response to one or two paragraphs max.
+- Do NOT use markdown formatting (no bold, no headers, no bullet points). Write in plain flowing prose.
+- Keep it under 300 words.
+"""
+
 
 @client.event
 async def on_ready():
@@ -80,7 +96,48 @@ async def on_message(message: discord.Message):
     if message.author == client.user or message.author.bot:
         return
 
-    # Check if the message author is one of the watched users
+    # ── Feature: Reply + ping the bot with instructions to respond to a message ──
+    if client.user in message.mentions and message.reference is not None:
+        # Extract the user's instruction (their message text minus the bot ping)
+        user_instruction = message.content
+        for mention_fmt in [f"<@{client.user.id}>", f"<@!{client.user.id}>"]:
+            user_instruction = user_instruction.replace(mention_fmt, "")
+        user_instruction = user_instruction.strip()
+
+        if not user_instruction:
+            user_instruction = "Disprove and dismantle this argument."
+
+        try:
+            target_msg = await message.channel.fetch_message(message.reference.message_id)
+        except (discord.NotFound, discord.HTTPException):
+            await message.reply("I couldn't find that message.", mention_author=False)
+            return
+
+        target_text = target_msg.content.strip()
+        if not target_text or len(target_text) < 3:
+            await message.reply("There's not enough in that message for me to work with.", mention_author=False)
+            return
+
+        print(f"[Reply] {message.author.name} asked: '{user_instruction[:60]}' about {target_msg.author.name}: {target_text[:80]}...")
+
+        async with message.channel.typing():
+            response = await ollama_chat(REPLY_PROMPT.format(
+                target_message=target_text,
+                user_instruction=user_instruction,
+            ))
+
+        if response is None:
+            await message.reply("My brain short-circuited. Try again in a moment.", mention_author=False)
+            return
+
+        if len(response) > 2000:
+            response = response[:1997] + "..."
+
+        await target_msg.reply(response, mention_author=True)
+        print(f"[Reply] Replied in #{message.channel.name}")
+        return
+
+    # ── Existing: Auto-detect flawed arguments from watched users ──
     author_name = message.author.name.lower()
     if author_name not in WATCHED_USERS:
         return
