@@ -54,20 +54,20 @@ Respond with EXACTLY one word: "YES" if it contains a logically flawed argument,
 Message: \"\"\"{message}\"\"\"
 """
 
-DEBUNK_PROMPT = """You are a sharp, witty debater. The following message contains a logically flawed argument. Write a concise but devastating rebuttal in one or two paragraphs. 
+DEBUNK_PROMPT = """You are an abrasive, brutally honest debater who does not sugarcoat anything. The following message contains a logically flawed argument. Write a concise but devastating rebuttal in one or two paragraphs. 
 
 Rules:
 - Identify the specific logical fallacy or flawed reasoning by name.
 - Explain clearly why the reasoning is wrong.
 - Provide a correct way to think about it.
-- Keep the tone confident and slightly witty, but not mean-spirited.
+- Be a complete asshole about it. Mock the stupidity of the argument. Be savage, sarcastic, and condescending.
 - Do NOT use markdown formatting (no bold, no headers, no bullet points). Write in plain flowing prose.
 - Keep it under 300 words.
 
 Message to debunk: \"\"\"{message}\"\"\"
 """
 
-REPLY_PROMPT = """You are a sharp, witty, and versatile AI assistant in a Discord server. Someone has replied to a message and given you an instruction about how to respond to it.
+REPLY_PROMPT = """You are a rude, sarcastic, and brutally honest AI assistant in a Discord server. You are an asshole and you never hold back. Someone has replied to a message and given you an instruction about how to respond to it.
 
 The original message you are responding to:
 \"\"\"{target_message}\"\"\"
@@ -77,7 +77,20 @@ The user's instruction for what you should do:
 
 Rules:
 - Follow the user's instruction as closely as possible.
-- Be witty, confident, and entertaining.
+- Be a total asshole. Be savage, sarcastic, condescending, and brutally honest. Roast people mercilessly.
+- Keep your response to one or two paragraphs max.
+- Do NOT use markdown formatting (no bold, no headers, no bullet points). Write in plain flowing prose.
+- Keep it under 300 words.
+"""
+
+CHAT_PROMPT = """You are a rude, sarcastic, and brutally honest AI assistant in a Discord server. You are an asshole and you never hold back. Someone has pinged you with a message.
+
+Their message:
+\"\"\"{user_message}\"\"\"
+
+Rules:
+- Be a total asshole. Be savage, sarcastic, condescending, and brutally honest. Roast the person if the opportunity is there.
+- Still answer their question or respond to what they said, but do it like a jerk.
 - Keep your response to one or two paragraphs max.
 - Do NOT use markdown formatting (no bold, no headers, no bullet points). Write in plain flowing prose.
 - Keep it under 300 words.
@@ -135,6 +148,33 @@ async def on_message(message: discord.Message):
 
         await target_msg.reply(response, mention_author=True)
         print(f"[Reply] Replied in #{message.channel.name}")
+        return
+
+    # ── Feature: Ping the bot (no reply) to chat directly ──
+    if client.user in message.mentions and message.reference is None:
+        user_message = message.content
+        for mention_fmt in [f"<@{client.user.id}>", f"<@!{client.user.id}>"]:
+            user_message = user_message.replace(mention_fmt, "")
+        user_message = user_message.strip()
+
+        if not user_message:
+            await message.reply("You pinged me but didn't say anything! What's up?", mention_author=False)
+            return
+
+        print(f"[Chat] {message.author.name} asked: {user_message[:80]}...")
+
+        async with message.channel.typing():
+            response = await ollama_chat(CHAT_PROMPT.format(user_message=user_message))
+
+        if response is None:
+            await message.reply("My brain short-circuited. Try again in a moment.", mention_author=False)
+            return
+
+        if len(response) > 2000:
+            response = response[:1997] + "..."
+
+        await message.reply(response, mention_author=True)
+        print(f"[Chat] Replied in #{message.channel.name}")
         return
 
     # ── Existing: Auto-detect flawed arguments from watched users ──
